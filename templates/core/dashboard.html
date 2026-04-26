@@ -1,0 +1,250 @@
+{% extends 'core/base.html' %}
+{% load trade_filters %}
+{% block title %}Dashboard — TradeFlow{% endblock %}
+{% block nl_dash %}active{% endblock %}
+
+{% block extra_css %}
+<style>
+.dash-grid { display:grid; grid-template-columns:1fr 320px; gap:16px; align-items:start; }
+.watchlist-item {
+  display:flex; align-items:center; gap:12px;
+  padding:10px 16px; border-bottom:1px solid var(--b0);
+  cursor:pointer; transition:background var(--tr);
+}
+.watchlist-item:hover { background:var(--bg-2); }
+.watchlist-item:last-child { border-bottom:none; }
+.wl-spark { display:flex; align-items:flex-end; gap:2px; height:28px; }
+.wl-spark-bar { width:3px; border-radius:1px 1px 0 0; opacity:0.8; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page">
+
+  <!-- STAT ROW -->
+  <div class="stats-row mb16">
+    <div class="stat s-amber">
+      <div class="stat-label">Portfolio Value</div>
+      <div class="stat-value stat-amber">${{ portfolio_value|floatformat:2 }}</div>
+      <div class="stat-sub">paper trading balance</div>
+    </div>
+    <div class="stat s-blue">
+      <div class="stat-label">Positions</div>
+      <div class="stat-value" style="color:#60a5fa">{{ holdings.count }}</div>
+      <div class="stat-sub">active holdings</div>
+    </div>
+    <div class="stat s-bull">
+      <div class="stat-label">Watching</div>
+      <div class="stat-value stat-bull">{{ watched.count }}</div>
+      <div class="stat-sub">symbols tracked</div>
+    </div>
+    <div class="stat s-bear">
+      <div class="stat-label">Active Alerts</div>
+      <div class="stat-value" style="color:var(--amber)">{{ active_alerts }}</div>
+      <div class="stat-sub">price triggers set</div>
+    </div>
+  </div>
+
+  <div class="dash-grid">
+
+    <!-- LEFT: main area -->
+    <div>
+
+      <!-- LIVE CHART AREA -->
+      <div class="card mb16" id="dashChartCard">
+        <div class="card-hd">
+          <span class="card-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            Live Price Chart
+          </span>
+          <div class="fg">
+            <select id="chartSymbolSelect" class="btn btn-ghost btn-sm" style="font-family:var(--mono);font-size:11px;border:1px solid var(--b1);">
+              {% for sym in watched %}
+              <option value="{{ sym.ticker }}">{{ sym.ticker }}</option>
+              {% endfor %}
+              {% if not watched %}
+              <option value="">Add symbols to watchlist</option>
+              {% endif %}
+            </select>
+          </div>
+        </div>
+        <div style="padding:12px 16px;">
+          <div class="fg mb12" id="chartHeader">
+            <span id="chartTicker" style="font-family:var(--mono);font-size:22px;font-weight:500;">—</span>
+            <span id="chartPrice" style="font-family:var(--mono);font-size:22px;color:var(--amber);">—</span>
+            <span id="chartChg" class="chg-badge up">—</span>
+          </div>
+          <div class="chart-wrap" style="height:280px;">
+            <canvas id="priceChart" style="width:100%;height:100%;"></canvas>
+          </div>
+          <div style="display:flex;gap:6px;margin-top:8px;">
+            {% for label in "1m,5m,15m,1h,1d"|split:"," %}
+            <button class="btn btn-ghost btn-xs interval-btn {% if forloop.first %}active-interval{% endif %}" data-interval="{{ label }}">{{ label }}</button>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <!-- HOLDINGS TABLE -->
+      <div class="card mb16">
+        <div class="card-hd">
+          <span class="card-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+            My Holdings
+          </span>
+          <a href="{% url 'portfolio' %}" class="btn btn-ghost btn-sm">View All</a>
+        </div>
+        {% if holdings %}
+        <table class="tbl">
+          <thead><tr><th>Symbol</th><th>Qty</th><th>Avg Cost</th><th>Current</th><th>P&L</th><th>%</th></tr></thead>
+          <tbody id="holdingsTable">
+            {% for h in holdings %}
+            <tr data-ticker="{{ h.symbol.ticker }}">
+              <td class="primary mono">{{ h.symbol.ticker }}</td>
+              <td class="mono">{{ h.quantity|floatformat:4 }}</td>
+              <td class="mono">${{ h.avg_cost|floatformat:4 }}</td>
+              <td class="mono price-cell">${{ h.current_price|floatformat:4 }}</td>
+              <td class="mono {% if h.unrealized_pnl >= 0 %}t-bull{% else %}t-bear{% endif %}">
+                ${{ h.unrealized_pnl|floatformat:2 }}
+              </td>
+              <td class="mono {% if h.unrealized_pnl_pct >= 0 %}t-bull{% else %}t-bear{% endif %}">
+                {{ h.unrealized_pnl_pct|floatformat:2 }}%
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div class="empty">// no holdings — start trading from the Markets tab</div>
+        {% endif %}
+      </div>
+
+    </div>
+
+    <!-- RIGHT: watchlist + alerts -->
+    <div style="display:flex;flex-direction:column;gap:14px;">
+
+      <!-- WATCHLIST -->
+      <div class="card">
+        <div class="card-hd">
+          <span class="card-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            Watchlist
+          </span>
+          <a href="{% url 'market_overview' %}" class="btn btn-ghost btn-xs">+ Add</a>
+        </div>
+        <div id="watchlistFeed">
+          {% for sym in watched %}
+          <div class="watchlist-item" onclick="window.location='/market/{{ sym.ticker }}/'">
+            <div class="sym-logo" style="background:{{ sym.logo_color }}">{{ sym.ticker|slice:":2" }}</div>
+            <div class="sym-info">
+              <div class="sym-ticker">{{ sym.ticker }}</div>
+              <div class="sym-name">{{ sym.name|truncatechars:20 }}</div>
+            </div>
+            <div class="sym-price-col" id="wl-{{ sym.ticker }}">
+              {% with snap=snaps|get_item:sym.ticker %}
+              {% if snap %}
+              <div class="sym-price">${{ snap.formatted_price }}</div>
+              <div class="sym-chg {% if snap.change_pct >= 0 %}chg up{% else %}chg down{% endif %}">
+                {% if snap.change_pct >= 0 %}+{% endif %}{{ snap.change_pct|floatformat:2 }}%
+              </div>
+              {% else %}
+              <div class="sym-price t-muted">—</div>
+              {% endif %}
+              {% endwith %}
+            </div>
+          </div>
+          {% empty %}
+          <div class="empty">// add symbols from Markets</div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <!-- ACTIVE ALERTS -->
+      <div class="card">
+        <div class="card-hd">
+          <span class="card-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            Price Alerts
+          </span>
+          <button class="btn btn-ghost btn-xs" onclick="openModal('newAlertModal')">+ New</button>
+        </div>
+        <div id="alertsList">
+          {% for a in alerts %}
+          <div style="padding:9px 14px;border-bottom:1px solid var(--b0);display:flex;align-items:center;gap:8px;" id="alert-{{ a.id }}">
+            <span class="sym-ticker" style="min-width:52px;">{{ a.symbol.ticker }}</span>
+            <span style="font-family:var(--mono);font-size:10px;color:var(--t1);flex:1;">
+              {{ a.get_condition_display }} ${{ a.target_price|floatformat:4 }}
+            </span>
+            <span class="dot-live dot-amber"></span>
+          </div>
+          {% empty %}
+          <div class="empty">// no active alerts</div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <!-- QUICK TRADE -->
+      <div class="card card-amber">
+        <div class="card-hd"><span class="card-title">Quick Trade</span></div>
+        <div style="padding:14px;">
+          <div class="trade-tabs mb12">
+            <button class="trade-tab buy active" id="qtBuyTab" onclick="setTradeTab('buy')">BUY</button>
+            <button class="trade-tab sell" id="qtSellTab" onclick="setTradeTab('sell')">SELL</button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div class="field">
+              <label>Symbol</label>
+              <input type="text" id="qtTicker" placeholder="AAPL" style="text-transform:uppercase;" />
+            </div>
+            <div class="field">
+              <label>Quantity</label>
+              <input type="number" id="qtQty" placeholder="1.0" step="0.01" min="0" />
+            </div>
+            <button class="btn btn-amber w-full" id="qtBtn" onclick="executeTrade()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              Execute Buy
+            </button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+<div class="modal-overlay" id="newAlertModal">
+  <div class="modal modal-sm">
+    <div class="modal-hd">
+      <span class="modal-title">// New Price Alert</span>
+      <button class="modal-x" onclick="closeModal('newAlertModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field"><label>Symbol</label><input type="text" id="alTicker" placeholder="BTC-USD" style="text-transform:uppercase;" /></div>
+      <div class="field"><label>Condition</label>
+        <select id="alCondition">
+          <option value="above">Price above</option>
+          <option value="below">Price below</option>
+          <option value="pct_up">% gain above</option>
+          <option value="pct_down">% drop below</option>
+        </select>
+      </div>
+      <div class="field"><label>Target Price / %</label><input type="number" id="alTarget" step="0.0001" placeholder="185.00" /></div>
+      <div class="field"><label>Note (optional)</label><input type="text" id="alNote" placeholder="Take profit" /></div>
+      <button class="btn btn-amber w-full" onclick="createAlert()">Set Alert</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script src="{% static 'js/trade.js' %}"></script>
+<script>
+const WATCHED_TICKERS = {{ symbols_json|safe }};
+initMarketWS(WATCHED_TICKERS);
+initDashboardChart(WATCHED_TICKERS[0] || null);
+</script>
+{% endblock %}

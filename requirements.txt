@@ -1,0 +1,7 @@
+Django>=4.2,<5.0
+channels>=4.0
+daphne>=4.0
+# Live market data (optional — replace simulation)
+# alpha_vantage>=2.3
+# polygon-api-client>=1.12
+# python-binance>=1.0

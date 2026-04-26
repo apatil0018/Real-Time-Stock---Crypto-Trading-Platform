@@ -1,0 +1,107 @@
+{% extends 'core/base.html' %}
+{% load trade_filters %}
+{% block title %}Markets — TradeFlow{% endblock %}
+{% block nl_market %}active{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="fb mb16">
+    <div class="page-h" style="margin-bottom:0">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:20px;height:20px;color:var(--amber)"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+      Markets
+    </div>
+    <div class="fg">
+      <input type="text" id="searchInput" placeholder="Search symbol or name…" style="background:var(--bg-2);border:1px solid var(--b1);border-radius:var(--r);color:var(--t0);padding:7px 12px;font-size:12px;outline:none;width:200px;font-family:var(--mono);" oninput="filterSymbols(this.value)" />
+      <div class="fg" style="gap:4px;">
+        <button class="btn btn-ghost btn-sm filter-btn active-filter" data-type="all" onclick="setTypeFilter('all',this)">All</button>
+        <button class="btn btn-ghost btn-sm filter-btn" data-type="stock" onclick="setTypeFilter('stock',this)">Stocks</button>
+        <button class="btn btn-ghost btn-sm filter-btn" data-type="crypto" onclick="setTypeFilter('crypto',this)">Crypto</button>
+        <button class="btn btn-ghost btn-sm filter-btn" data-type="etf" onclick="setTypeFilter('etf',this)">ETF</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <table class="tbl" id="marketTable">
+      <thead>
+        <tr>
+          <th>#</th><th>Symbol</th><th>Price</th><th>24h Change</th>
+          <th>24h High</th><th>24h Low</th><th>Volume</th><th>Type</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="marketBody">
+        {% for sym in symbols %}
+        <tr class="sym-row-tr" data-ticker="{{ sym.ticker }}" data-type="{{ sym.asset_type }}"
+            onclick="window.location='/market/{{ sym.ticker }}/'">
+          <td class="mono t-muted">{{ forloop.counter }}</td>
+          <td>
+            <div class="fg">
+              <div class="sym-logo" style="background:{{ sym.logo_color }};width:28px;height:28px;font-size:9px;">{{ sym.ticker|slice:":2" }}</div>
+              <div>
+                <div class="mono" style="font-size:12px;font-weight:600;">{{ sym.ticker }}</div>
+                <div style="font-size:10px;color:var(--t1);">{{ sym.name|truncatechars:22 }}</div>
+              </div>
+            </div>
+          </td>
+          <td class="mono primary price-cell" id="mkt-price-{{ sym.ticker }}">
+            {% with snap=sym.snapshot %}{% if snap %}${{ snap.price|floatformat:4 }}{% else %}—{% endif %}{% endwith %}
+          </td>
+          <td id="mkt-chg-{{ sym.ticker }}">
+            {% with snap=sym.snapshot %}
+            {% if snap %}
+            <span class="chg-badge {% if snap.change_pct >= 0 %}up{% else %}down{% endif %}">
+              {% if snap.change_pct >= 0 %}▲{% else %}▼{% endif %} {{ snap.change_pct|floatformat:2 }}%
+            </span>
+            {% else %}<span class="t-muted mono">—</span>{% endif %}
+            {% endwith %}
+          </td>
+          <td class="mono t-muted" id="mkt-h-{{ sym.ticker }}">
+            {% with snap=sym.snapshot %}{% if snap %}${{ snap.high_24h|floatformat:4 }}{% else %}—{% endif %}{% endwith %}
+          </td>
+          <td class="mono t-muted" id="mkt-l-{{ sym.ticker }}">
+            {% with snap=sym.snapshot %}{% if snap %}${{ snap.low_24h|floatformat:4 }}{% else %}—{% endif %}{% endwith %}
+          </td>
+          <td class="mono t-muted" id="mkt-v-{{ sym.ticker }}">
+            {% with snap=sym.snapshot %}{% if snap %}{{ snap.volume|floatformat:0 }}{% else %}—{% endif %}{% endwith %}
+          </td>
+          <td><span class="asset-badge asset-{{ sym.asset_type }}">{{ sym.asset_type }}</span></td>
+          <td onclick="event.stopPropagation()">
+            <form method="POST" action="/market/{{ sym.ticker }}/watchlist/" style="display:inline;">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-ghost btn-xs">★ Watch</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/trade.js' %}"></script>
+<script>
+const ALL_TICKERS = [{% for sym in symbols %}"{{ sym.ticker }}"{% if not forloop.last %},{% endif %}{% endfor %}];
+initMarketWS(ALL_TICKERS);
+
+function filterSymbols(q) {
+  q = q.toLowerCase();
+  document.querySelectorAll('.sym-row-tr').forEach(row => {
+    const ticker = row.dataset.ticker.toLowerCase();
+    const name   = row.querySelector('div[style*="font-size:10px"]')?.textContent.toLowerCase() || '';
+    row.style.display = (ticker.includes(q) || name.includes(q)) ? '' : 'none';
+  });
+}
+
+let activeType = 'all';
+function setTypeFilter(type, btn) {
+  activeType = type;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active-filter'));
+  btn.classList.add('active-filter');
+  document.querySelectorAll('.sym-row-tr').forEach(row => {
+    row.style.display = (type === 'all' || row.dataset.type === type) ? '' : 'none';
+  });
+}
+</script>
+{% endblock %}

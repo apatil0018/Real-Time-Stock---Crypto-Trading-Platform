@@ -1,0 +1,241 @@
+{% extends 'core/base.html' %}
+{% load trade_filters %}
+{% block title %}{{ symbol.ticker }} — TradeFlow{% endblock %}
+{% block nl_market %}active{% endblock %}
+
+{% block extra_css %}
+<style>
+.detail-grid { display:grid; grid-template-columns:1fr 320px; gap:16px; align-items:start; }
+.stat-bar { display:flex; gap:0; border-bottom:1px solid var(--b0); }
+.stat-bar-item { flex:1; padding:12px 16px; border-right:1px solid var(--b0); }
+.stat-bar-item:last-child { border-right:none; }
+.stat-bar-label { font-family:var(--mono); font-size:9px; letter-spacing:0.1em; text-transform:uppercase; color:var(--t2); margin-bottom:4px; }
+.stat-bar-val   { font-family:var(--mono); font-size:14px; font-weight:500; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page">
+  <!-- BREADCRUMB -->
+  <div class="fg mb16" style="gap:6px;">
+    <a href="{% url 'market_overview' %}" class="btn btn-ghost btn-xs">← Markets</a>
+    <span class="t-muted" style="font-family:var(--mono);font-size:11px;">/</span>
+    <span class="t-amber" style="font-family:var(--mono);font-size:11px;">{{ symbol.ticker }}</span>
+  </div>
+
+  <!-- HEADER -->
+  <div class="fb mb16">
+    <div class="fg">
+      <div class="sym-logo" style="background:{{ symbol.logo_color }};width:46px;height:46px;font-size:13px;border-radius:10px;">{{ symbol.ticker|slice:":2" }}</div>
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <h1 style="font-size:22px;font-weight:800;letter-spacing:-0.03em;">{{ symbol.ticker }}</h1>
+          <span class="asset-badge asset-{{ symbol.asset_type }}">{{ symbol.asset_type }}</span>
+          {% if symbol.exchange %}<span class="t-muted" style="font-family:var(--mono);font-size:10px;">{{ symbol.exchange }}</span>{% endif %}
+        </div>
+        <div style="color:var(--t1);font-size:13px;">{{ symbol.name }}</div>
+      </div>
+    </div>
+    <div class="fg">
+      <form method="POST" action="/market/{{ symbol.ticker }}/watchlist/">
+        {% csrf_token %}
+        <button type="submit" class="btn {% if is_watched %}btn-amber{% else %}btn-ghost{% endif %} btn-sm">
+          {% if is_watched %}★ Watching{% else %}☆ Watch{% endif %}
+        </button>
+      </form>
+      <button class="btn btn-ghost btn-sm" onclick="openModal('alertModal')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:12px;height:12px;"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/></svg>
+        Set Alert
+      </button>
+    </div>
+  </div>
+
+  <!-- LIVE PRICE -->
+  <div class="fg mb16" style="gap:12px;">
+    <div id="livePrice" class="price-tag price-lg t-amber">
+      {% if snapshot %}${{ snapshot.formatted_price }}{% else %}—{% endif %}
+    </div>
+    <div id="liveChg" class="chg-badge {% if snapshot and snapshot.change_pct >= 0 %}up{% else %}down{% endif %}">
+      {% if snapshot %}{% if snapshot.change_pct >= 0 %}▲{% else %}▼{% endif %} {{ snapshot.change_pct|floatformat:2 }}%{% else %}—{% endif %}
+    </div>
+    <div class="dot-live" style="margin-left:4px;"></div>
+  </div>
+
+  <!-- STAT BAR -->
+  <div class="card mb16">
+    <div class="stat-bar">
+      <div class="stat-bar-item">
+        <div class="stat-bar-label">Open</div>
+        <div class="stat-bar-val" id="sb-open">{% if snapshot %}${{ snapshot.open_price|floatformat:4 }}{% else %}—{% endif %}</div>
+      </div>
+      <div class="stat-bar-item">
+        <div class="stat-bar-label">24h High</div>
+        <div class="stat-bar-val t-bull" id="sb-high">{% if snapshot %}${{ snapshot.high_24h|floatformat:4 }}{% else %}—{% endif %}</div>
+      </div>
+      <div class="stat-bar-item">
+        <div class="stat-bar-label">24h Low</div>
+        <div class="stat-bar-val t-bear" id="sb-low">{% if snapshot %}${{ snapshot.low_24h|floatformat:4 }}{% else %}—{% endif %}</div>
+      </div>
+      <div class="stat-bar-item">
+        <div class="stat-bar-label">Prev Close</div>
+        <div class="stat-bar-val" id="sb-prev">{% if snapshot %}${{ snapshot.prev_close|floatformat:4 }}{% else %}—{% endif %}</div>
+      </div>
+      <div class="stat-bar-item">
+        <div class="stat-bar-label">Volume</div>
+        <div class="stat-bar-val" id="sb-vol">{% if snapshot %}{{ snapshot.volume|floatformat:0 }}{% else %}—{% endif %}</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="detail-grid">
+
+    <!-- CANDLESTICK CHART -->
+    <div class="card">
+      <div class="card-hd">
+        <span class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          Price Chart — {{ symbol.ticker }}
+        </span>
+        <div class="fg" style="gap:4px;">
+          {% for iv in "1m,5m,15m,1h,1d"|split:"," %}
+          <button class="btn btn-ghost btn-xs interval-btn {% if forloop.first %}active-interval{% endif %}"
+                  data-interval="{{ iv }}" onclick="loadCandles('{{ symbol.ticker }}','{{ iv }}')">{{ iv }}</button>
+          {% endfor %}
+        </div>
+      </div>
+      <div style="padding:12px 16px;">
+        <div class="chart-wrap" style="height:340px;">
+          <canvas id="candleChart" style="width:100%;height:100%;"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT PANEL: TRADE -->
+    <div style="display:flex;flex-direction:column;gap:14px;">
+
+      <div class="card card-amber">
+        <div class="card-hd"><span class="card-title">Trade {{ symbol.ticker }}</span></div>
+        <div style="padding:14px;">
+          <div class="trade-tabs mb12">
+            <button class="trade-tab buy active" onclick="setTradeTab('buy')">BUY</button>
+            <button class="trade-tab sell" onclick="setTradeTab('sell')">SELL</button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div class="field">
+              <label>Quantity</label>
+              <input type="number" id="tradeQty" placeholder="1.00" step="0.01" min="0.001" value="1" />
+            </div>
+            <div style="background:var(--bg-2);border:1px solid var(--b0);border-radius:var(--r);padding:10px;font-family:var(--mono);font-size:11px;">
+              <div class="fb mb8" style="font-size:10px;">
+                <span class="t-muted">Est. Price</span>
+                <span id="tradeEstPrice" class="t-amber">{% if snapshot %}${{ snapshot.price|floatformat:4 }}{% else %}—{% endif %}</span>
+              </div>
+              <div class="fb">
+                <span class="t-muted">Est. Total</span>
+                <span id="tradeEstTotal">—</span>
+              </div>
+            </div>
+            <button class="btn btn-amber w-full" id="tradeBtn" onclick="executeTrade('{{ symbol.ticker }}')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:12px;height:12px"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              Execute Buy
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ORDER HISTORY -->
+      <div class="card">
+        <div class="card-hd"><span class="card-title">Symbol Info</span></div>
+        <div class="card-bd" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="fb"><span class="t-muted" style="font-family:var(--mono);font-size:10px;">SECTOR</span><span style="font-family:var(--mono);font-size:11px;">{{ symbol.sector|default:"—" }}</span></div>
+          <div class="fb"><span class="t-muted" style="font-family:var(--mono);font-size:10px;">EXCHANGE</span><span style="font-family:var(--mono);font-size:11px;">{{ symbol.exchange|default:"—" }}</span></div>
+          <div class="fb"><span class="t-muted" style="font-family:var(--mono);font-size:10px;">CURRENCY</span><span style="font-family:var(--mono);font-size:11px;">{{ symbol.currency }}</span></div>
+          <div class="fb"><span class="t-muted" style="font-family:var(--mono);font-size:10px;">VOLATILITY</span><span style="font-family:var(--mono);font-size:11px;">{{ symbol.sim_volatility|floatformat:3 }} σ/tick</span></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+<div class="modal-overlay" id="alertModal">
+  <div class="modal modal-sm">
+    <div class="modal-hd">
+      <span class="modal-title">// Alert — {{ symbol.ticker }}</span>
+      <button class="modal-x" onclick="closeModal('alertModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field"><label>Condition</label>
+        <select id="alCondition2">
+          <option value="above">Price above</option>
+          <option value="below">Price below</option>
+          <option value="pct_up">% gain above</option>
+          <option value="pct_down">% drop below</option>
+        </select>
+      </div>
+      <div class="field"><label>Target</label><input type="number" id="alTarget2" step="0.0001" placeholder="185.00" /></div>
+      <div class="field"><label>Note</label><input type="text" id="alNote2" placeholder="Take profit" /></div>
+      <button class="btn btn-amber w-full" onclick="createAlertForSymbol('{{ symbol.ticker }}')">Set Alert</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script src="{% static 'js/trade.js' %}"></script>
+<script>
+const DETAIL_TICKER = "{{ symbol.ticker }}";
+const CANDLES_JSON  = {{ candles_json|safe }};
+
+initMarketWS([DETAIL_TICKER], function(tick) {
+  if (tick.ticker !== DETAIL_TICKER) return;
+  // Update live displays
+  document.getElementById('livePrice').textContent = formatPrice(tick.price);
+  const chgEl  = document.getElementById('liveChg');
+  const isUp   = tick.change_pct >= 0;
+  chgEl.className = `chg-badge ${isUp ? 'up' : 'down'}`;
+  chgEl.textContent = `${isUp ? '▲' : '▼'} ${Math.abs(tick.change_pct).toFixed(2)}%`;
+
+  // Stat bar
+  setEl('sb-open', '$' + tick.open.toFixed(4));
+  setEl('sb-high', '$' + tick.high_24h.toFixed(4));
+  setEl('sb-low',  '$' + tick.low_24h.toFixed(4));
+  setEl('sb-prev', '$' + tick.prev_close.toFixed(4));
+  setEl('sb-vol',  tick.volume.toLocaleString());
+
+  // Est price
+  const qty = parseFloat(document.getElementById('tradeQty')?.value || 1);
+  setEl('tradeEstPrice', formatPrice(tick.price));
+  setEl('tradeEstTotal', formatPrice(tick.price * qty));
+});
+
+function setEl(id, val) { const e = document.getElementById(id); if(e) e.textContent = val; }
+
+// Init chart with seed data
+initDetailChart('candleChart', CANDLES_JSON, DETAIL_TICKER);
+
+// Qty input → recalc total
+document.getElementById('tradeQty')?.addEventListener('input', function() {
+  const price = parseFloat(document.getElementById('tradeEstPrice')?.textContent?.replace(/[^0-9.]/g,'') || 0);
+  const qty   = parseFloat(this.value || 0);
+  setEl('tradeEstTotal', '$' + (price * qty).toFixed(2));
+});
+
+function createAlertForSymbol(ticker) {
+  const cond = document.getElementById('alCondition2').value;
+  const target = parseFloat(document.getElementById('alTarget2').value);
+  const note   = document.getElementById('alNote2').value;
+  if (!target) return;
+  fetch('/alerts/create/', {
+    method:'POST',
+    headers:{'Content-Type':'application/json','X-CSRFToken':CSRF_TOKEN},
+    body:JSON.stringify({ticker, condition:cond, target_price:target, note}),
+  }).then(r=>r.json()).then(d => {
+    if (d.success) { closeModal('alertModal'); showToast('Alert Set ⚡', `${ticker} alert active`, 'triggered'); }
+  });
+}
+</script>
+{% endblock %}

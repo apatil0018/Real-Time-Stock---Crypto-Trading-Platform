@@ -1,0 +1,109 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>{% block title %}TradeFlow{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/trade.css' %}" />
+  {% block extra_css %}{% endblock %}
+</head>
+<body>
+
+<!-- NAV -->
+<nav class="nav">
+  <div class="nav-logo">
+    <div class="nav-logo-mark">TF</div>
+    <span>TradeFlow</span>
+  </div>
+
+  <div class="nav-links">
+    <a href="{% url 'dashboard' %}" class="nav-link {% block nl_dash %}{% endblock %}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+      Dashboard
+    </a>
+    <a href="{% url 'market_overview' %}" class="nav-link {% block nl_market %}{% endblock %}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+      Markets
+    </a>
+    <a href="{% url 'portfolio' %}" class="nav-link {% block nl_portfolio %}{% endblock %}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+      Portfolio
+    </a>
+  </div>
+
+  <!-- Live ticker tape -->
+  <div class="ticker-scroll" id="tickerTape"></div>
+
+  <div class="nav-right">
+    <div class="market-pill">
+      <span class="market-dot"></span>
+      <span style="font-family:var(--mono);font-size:10px;">LIVE</span>
+    </div>
+    <div class="user-chip">
+      <div class="user-av" style="background:{{ request.user.avatar_color }}">{{ request.user.get_initials }}</div>
+      <span class="user-av-name">{{ request.user.get_display_name }}</span>
+    </div>
+    <a href="{% url 'logout' %}" class="nav-btn" title="Sign out">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+    </a>
+  </div>
+</nav>
+
+<!-- SHELL -->
+<div class="shell">
+  <div class="content" id="mainContent">
+    {% block content %}{% endblock %}
+  </div>
+</div>
+
+<!-- TOAST STACK -->
+<div class="toast-stack" id="toastStack"></div>
+
+<!-- MODALS -->
+{% block modals %}{% endblock %}
+
+<script>
+const CSRF_TOKEN = "{{ csrf_token }}";
+function openModal(id) { document.getElementById(id)?.classList.add('open'); }
+function closeModal(id) { document.getElementById(id)?.classList.remove('open'); }
+document.querySelectorAll('.modal-overlay').forEach(m =>
+  m.addEventListener('click', e => { if (e.target === e.currentTarget) m.classList.remove('open'); })
+);
+
+function showToast(title, body, type='info', duration=5000) {
+  const stack = document.getElementById('toastStack');
+  const el    = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.innerHTML = `<div class="toast-title">${title}</div><div class="toast-body">${body}</div>`;
+  stack.appendChild(el);
+  setTimeout(() => { el.style.opacity='0'; el.style.transform='translateX(20px)'; el.style.transition='all 0.3s'; setTimeout(()=>el.remove(),300); }, duration);
+}
+
+// Ticker tape state
+const tickerState = {};
+function updateTicker(ticker, price, changePct) {
+  tickerState[ticker] = { price, changePct };
+  const tape = document.getElementById('tickerTape');
+  if (!tape) return;
+  tape.innerHTML = '';
+  Object.entries(tickerState).slice(0, 8).forEach(([t, d]) => {
+    const dir  = d.changePct >= 0 ? 'up' : 'down';
+    const sign = d.changePct >= 0 ? '+' : '';
+    const item = document.createElement('div');
+    item.className = 'tick-item';
+    item.innerHTML = `<span class="tick-sym">${t}</span><span class="tick-price">${formatPrice(d.price)}</span><span class="tick-chg ${dir}">${sign}${d.changePct.toFixed(2)}%</span>`;
+    tape.appendChild(item);
+  });
+}
+
+function formatPrice(p) {
+  if (p >= 1000) return '$' + p.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  if (p >= 1)    return '$' + p.toFixed(4);
+  return '$' + p.toFixed(6);
+}
+function fmtChg(pct) { return (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%'; }
+function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+</script>
+{% block extra_js %}{% endblock %}
+</body>
+</html>

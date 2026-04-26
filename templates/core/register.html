@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>TradeFlow — Create Account</title>
+  {% load static %}<link rel="stylesheet" href="{% static 'css/trade.css' %}" />
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-grid"></div>
+  <div class="auth-glow"></div>
+  <div class="auth-card">
+    <div class="auth-logo">
+      <div class="nav-logo-mark">TF</div>
+      <span style="font-family:var(--mono);font-size:14px;font-weight:600;letter-spacing:0.05em;">TradeFlow</span>
+    </div>
+    <h1 class="auth-heading">Create account</h1>
+    <p class="auth-sub">// start trading in seconds</p>
+    {% if messages %}{% for m in messages %}<div class="auth-alert">{{ m }}</div>{% endfor %}{% endif %}
+    <form method="POST" class="auth-form">
+      {% csrf_token %}
+      <div class="field"><label>Display Name</label><input type="text" name="display_name" placeholder="John Trader" required /></div>
+      <div class="field"><label>Username</label><input type="text" name="username" placeholder="johntrader" required autocomplete="username" /></div>
+      <div class="field"><label>Password</label><input type="password" name="password" placeholder="••••••••" required autocomplete="new-password" /></div>
+      <button type="submit" class="auth-btn">Create Account →</button>
+    </form>
+    <p class="auth-footer">Already have an account? <a href="{% url 'login' %}">Sign in</a></p>
+  </div>
+</div>
+</body></html>

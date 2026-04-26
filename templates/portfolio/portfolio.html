@@ -1,0 +1,150 @@
+{% extends 'core/base.html' %}
+{% block title %}Portfolio — TradeFlow{% endblock %}
+{% block nl_portfolio %}active{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="fb mb16">
+    <div class="page-h" style="margin-bottom:0">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:20px;height:20px;color:var(--amber)"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+      Portfolio
+    </div>
+  </div>
+
+  <!-- PORTFOLIO STATS -->
+  <div class="stats-row mb16">
+    <div class="stat s-amber">
+      <div class="stat-label">Total Value</div>
+      <div class="stat-value stat-amber">${{ total_value|floatformat:2 }}</div>
+      <div class="stat-sub">current market value</div>
+    </div>
+    <div class="stat {% if total_pnl >= 0 %}s-bull{% else %}s-bear{% endif %}">
+      <div class="stat-label">Total P&L</div>
+      <div class="stat-value {% if total_pnl >= 0 %}stat-bull{% else %}stat-bear{% endif %}">
+        {% if total_pnl >= 0 %}+{% endif %}${{ total_pnl|floatformat:2 }}
+      </div>
+      <div class="stat-sub">unrealized gain/loss</div>
+    </div>
+    <div class="stat {% if total_pnl_pct >= 0 %}s-bull{% else %}s-bear{% endif %}">
+      <div class="stat-label">Return %</div>
+      <div class="stat-value {% if total_pnl_pct >= 0 %}stat-bull{% else %}stat-bear{% endif %}">
+        {% if total_pnl_pct >= 0 %}+{% endif %}{{ total_pnl_pct|floatformat:2 }}%
+      </div>
+      <div class="stat-sub">vs cost basis</div>
+    </div>
+    <div class="stat s-blue">
+      <div class="stat-label">Positions</div>
+      <div class="stat-value" style="color:#60a5fa">{{ holdings.count }}</div>
+      <div class="stat-sub">open holdings</div>
+    </div>
+  </div>
+
+  <div class="g2 mb16" style="align-items:start;">
+
+    <!-- HOLDINGS -->
+    <div class="card">
+      <div class="card-hd"><span class="card-title">Holdings</span></div>
+      {% if holdings %}
+      <table class="tbl">
+        <thead><tr><th>Asset</th><th>Qty</th><th>Avg Cost</th><th>Price</th><th>Value</th><th>P&L</th><th>%</th><th></th></tr></thead>
+        <tbody>
+          {% for h in holdings %}
+          <tr>
+            <td>
+              <div class="fg">
+                <div class="sym-logo" style="background:{{ h.symbol.logo_color }};width:28px;height:28px;font-size:9px;">{{ h.symbol.ticker|slice:":2" }}</div>
+                <div>
+                  <div class="mono primary">{{ h.symbol.ticker }}</div>
+                  <div style="font-size:10px;color:var(--t1);">{{ h.symbol.name|truncatechars:18 }}</div>
+                </div>
+              </div>
+            </td>
+            <td class="mono">{{ h.quantity|floatformat:4 }}</td>
+            <td class="mono t-muted">${{ h.avg_cost|floatformat:4 }}</td>
+            <td class="mono">${{ h.current_price|floatformat:4 }}</td>
+            <td class="mono">${{ h.current_value|floatformat:2 }}</td>
+            <td class="mono {% if h.unrealized_pnl >= 0 %}t-bull{% else %}t-bear{% endif %}">
+              {% if h.unrealized_pnl >= 0 %}+{% endif %}${{ h.unrealized_pnl|floatformat:2 }}
+            </td>
+            <td class="mono {% if h.unrealized_pnl_pct >= 0 %}t-bull{% else %}t-bear{% endif %}">
+              {% if h.unrealized_pnl_pct >= 0 %}+{% endif %}{{ h.unrealized_pnl_pct|floatformat:2 }}%
+            </td>
+            <td>
+              <button class="btn btn-ghost btn-xs" onclick="sellModal('{{ h.symbol.ticker }}', {{ h.quantity }})">Sell</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="empty">// no positions yet — trade from the Markets tab</div>
+      {% endif %}
+    </div>
+
+    <!-- TRADE HISTORY -->
+    <div class="card">
+      <div class="card-hd"><span class="card-title">Trade History</span></div>
+      {% if trades %}
+      <table class="tbl">
+        <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead>
+        <tbody>
+          {% for t in trades %}
+          <tr>
+            <td class="mono t-muted" style="font-size:10px;">{{ t.executed_at|date:"M j H:i" }}</td>
+            <td class="mono primary">{{ t.symbol.ticker }}</td>
+            <td><span class="chg-badge {% if t.side == 'buy' %}up{% else %}down{% endif %}">{{ t.side|upper }}</span></td>
+            <td class="mono">{{ t.quantity|floatformat:4 }}</td>
+            <td class="mono">${{ t.price|floatformat:4 }}</td>
+            <td class="mono">${{ t.total_value|floatformat:2 }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="empty">// no trades recorded</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+<div class="modal-overlay" id="sellModal">
+  <div class="modal modal-sm">
+    <div class="modal-hd">
+      <span class="modal-title" id="sellModalTitle">// Sell Position</span>
+      <button class="modal-x" onclick="closeModal('sellModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field"><label>Quantity to Sell</label><input type="number" id="sellQty" step="0.01" min="0.001" /></div>
+      <button class="btn btn-bear w-full" onclick="confirmSell()">Confirm Sell</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/trade.js' %}"></script>
+<script>
+let sellTicker = '', maxQty = 0;
+function sellModal(ticker, qty) {
+  sellTicker = ticker;
+  maxQty     = qty;
+  document.getElementById('sellModalTitle').textContent = `// Sell ${ticker}`;
+  document.getElementById('sellQty').value = qty;
+  document.getElementById('sellQty').max   = qty;
+  openModal('sellModal');
+}
+function confirmSell() {
+  const qty = parseFloat(document.getElementById('sellQty').value);
+  if (!qty || qty <= 0 || qty > maxQty) return;
+  fetch('/portfolio/trade/', {
+    method:'POST',
+    headers:{'Content-Type':'application/json','X-CSRFToken':CSRF_TOKEN},
+    body:JSON.stringify({ticker:sellTicker, side:'sell', quantity:qty}),
+  }).then(r=>r.json()).then(d => {
+    if (d.success) { closeModal('sellModal'); location.reload(); }
+  });
+}
+</script>
+{% endblock %}
